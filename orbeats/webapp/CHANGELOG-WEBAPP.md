@@ -1,3 +1,11 @@
+## 0.7.41 — Local ZIP uploads from Discover
+
+- Select a locally saved map ZIP on Discover; validate and stage it, then add
+  the staged map to the existing paused, serial additive install queue.
+- Queue local installs by staged-song ID, not a browser-supplied filesystem
+  path; retain failed-install retry and explicit queue start behavior.
+- BeatSaver search and queue behavior are unchanged.
+
 ## 0.7.40 — Existing-profile startup and aligned checkbox
 
 - Completed local import history avoids unnecessary first-setup navigation for

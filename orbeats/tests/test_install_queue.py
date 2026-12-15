@@ -60,6 +60,49 @@ def test_explicit_start_and_serial_dispatch():
     assert all(e["status"] == "complete" for e in queue.status()["history"])
 
 
+def test_staged_local_song_uses_additive_song_dir_and_can_be_restored(tmp_path):
+    song_dir = tmp_path / "staged-song"
+    song_dir.mkdir()
+    runner = FakeRunner()
+    queue = InstallQueue(runner)
+    queued = queue.add_local("1770000000_deadbeef", str(song_dir), "Local fixture")
+    assert queued["source"] == "local"
+    assert "song_dir" not in queue.status()["pending"][0]
+    with pytest.raises(ValueError, match="already queued"):
+        queue.add_local("1770000000_deadbeef", str(song_dir), "Local fixture")
+
+    snapshot = queue.status()
+    restored = InstallQueue(runner)
+    restored.restore(snapshot, local_song_resolver=lambda song_id: str(song_dir))
+    assert restored.status()["pending"][0]["song_id"] == "1770000000_deadbeef"
+    assert restored.status()["paused"] and not runner.jobs
+    with pytest.raises(ValueError, match="unavailable"):
+        InstallQueue(runner).restore(
+            snapshot, local_song_resolver=lambda _song_id: (_ for _ in ()).throw(KeyError())
+        )
+
+    restored.start()
+    wait_for(lambda: len(runner.jobs) == 1)
+    assert runner.jobs[0].argv[:4] == [
+        "--additive-install", "--song-dir", str(song_dir.resolve()), "--config"
+    ]
+    runner.jobs[0].exit_code = 0
+    wait_for(lambda: not restored.has_work())
+    assert restored.status()["history"][0]["source"] == "local"
+
+
+def test_local_and_beatsaver_entries_coexist(tmp_path):
+    song_dir = tmp_path / "staged-song"
+    song_dir.mkdir()
+    queue = InstallQueue(FakeRunner())
+    queue.add_local("1770000000_deadbeef", str(song_dir), "Local fixture")
+    beat_saver = queue.add("ab12", "BeatSaver fixture")
+    assert [entry.get("source", "beatsaver") for entry in queue.status()["pending"]] == [
+        "local", "beatsaver"
+    ]
+    assert beat_saver["map_id"] == "ab12"
+
+
 def test_cancel_pauses_and_retains_remaining_maps():
     cancelled = True
     runner = FakeRunner()

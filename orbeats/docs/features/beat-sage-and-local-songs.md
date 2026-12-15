@@ -95,6 +95,12 @@ into automatically.
 
 ## Staged songs
 
+The current companion's Discover page also accepts a locally saved map ZIP.
+OrBeats validates and stages the archive on this computer, then places it in
+the same install queue as BeatSaver downloads. Uploading does not start an
+installation: use **Downloads → Start queue** only after fully closing Beat
+Saber and confirming GoldHEN FTP is enabled.
+
 Every validated song lands in the **staged songs** list (persists across web
 app restarts; entries whose folder vanished are pruned automatically) and
 carries its **chart statistics**: per-difficulty note counts, notes/sec

@@ -205,6 +205,13 @@ class TestUiServed:
         assert r.status_code == 200
         assert b"OrBeats" in r.content
 
+    def test_discover_offers_local_zip_upload_alongside_beatsaver(self):
+        html = client.get("/").text
+        assert 'id="local-zip-input"' in html
+        assert 'accept=".zip,application/zip"' in html
+        assert 'id="search-form"' in html
+        assert 'id="local-zip-retry"' in html
+
     def test_index_assets_are_fingerprinted_and_fetchable(self):
         import hashlib
         import re
@@ -395,6 +402,56 @@ class TestM13SongEndpoints:
         r = client.post("/api/songs/stage-zip",
                         files={"zip_file": ("map.zip", b"", "application/zip")})
         assert r.status_code == 400
+
+    def test_local_zip_can_be_added_to_paused_install_queue(self, tmp_path, monkeypatch):
+        import io
+        import json as _json
+        import zipfile
+
+        from adapters.install_queue import InstallQueue
+
+        self._staging(tmp_path, monkeypatch)
+        queue = InstallQueue(object())
+        monkeypatch.setattr(server, "INSTALL_QUEUE", queue)
+        monkeypatch.setattr(server, "_require_config", lambda: None)
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as archive:
+            archive.writestr("Info.dat", _json.dumps({
+                "_version": "3.3.0", "_songName": "Local Queue",
+                "_songAuthorName": "Fixture", "_beatsPerMinute": 90,
+                "_difficultyBeatmapSets": [{
+                    "_beatmapCharacteristicName": "Standard",
+                    "_difficultyBeatmaps": [{"_difficulty": "Expert",
+                                             "_beatmapFilename": "Expert.dat"}]}]}))
+            archive.writestr("Expert.dat", "{}")
+            archive.writestr("song.wav", b"wav")
+        staged = client.post("/api/songs/stage-zip",
+                             files={"zip_file": ("local.zip", buf.getvalue(), "application/zip")})
+        assert staged.status_code == 200
+        song_id = staged.json()["staged"]["id"]
+
+        response = client.post("/api/install-queue/local", json={"song_id": song_id})
+        assert response.status_code == 200, response.text
+        assert response.json()["source"] == "local"
+        assert response.json()["song_id"] == song_id
+        assert response.json()["title"] == "Local Queue"
+        assert "song_dir" not in response.json()
+        assert queue.status()["paused"] and not queue.status()["active"]
+        duplicate = client.post("/api/install-queue/local", json={"song_id": song_id})
+        assert duplicate.status_code == 400
+        assert "already queued" in duplicate.json()["detail"]
+
+    def test_local_queue_rejects_non_zip_staged_song(self, tmp_path, monkeypatch):
+        from adapters.install_queue import InstallQueue
+
+        self._staging(tmp_path, monkeypatch)
+        monkeypatch.setattr(server, "INSTALL_QUEUE", InstallQueue(object()))
+        monkeypatch.setattr(server, "_require_config", lambda: None)
+        folder = self._make_map(tmp_path / "folder")
+        staged = client.post("/api/songs/validate-dir", json={"path": str(folder)})
+        response = client.post("/api/install-queue/local",
+                               json={"song_id": staged.json()["staged"]["id"]})
+        assert response.status_code == 404
 
     def test_staged_remove(self, tmp_path, monkeypatch):
         self._staging(tmp_path, monkeypatch)

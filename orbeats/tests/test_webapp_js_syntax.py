@@ -30,6 +30,26 @@ def test_app_js_parses():
         pytest.fail(f"app.js has a syntax error (the browser would run NOTHING):\n{e}")
 
 
+def test_companion_js_parses():
+    ctx = quickjs.Context()
+    src = (WEBAPP / "static" / "companion.js").read_text(encoding="utf-8")
+    try:
+        ctx.eval(f"new Function({src!r})")
+    except quickjs.JSException as e:
+        pytest.fail(f"companion.js has a syntax error (the browser would run NOTHING):\n{e}")
+
+
+def test_local_zip_controls_exist_for_companion_js():
+    import re
+
+    js = (WEBAPP / "static" / "companion.js").read_text(encoding="utf-8")
+    html = (WEBAPP / "static" / "companion.html").read_text(encoding="utf-8")
+    used = set(re.findall(r'\$\("([A-Za-z0-9_-]+)"\)', js))
+    defined = set(re.findall(r'id="([A-Za-z0-9_-]+)"', html))
+    assert {"local-zip-input", "local-zip-status", "local-zip-retry"} <= defined
+    assert not ({"local-zip-input", "local-zip-status", "local-zip-retry"} - used)
+
+
 def test_index_html_ids_exist_for_js():
     """Every $(\"id\") lookup in app.js must exist in index.html — a missing
     element kills that flow at runtime (the M13 wiring relies on ~20 new

@@ -911,6 +911,34 @@ def queue_add(body: dict):
         raise HTTPException(400, str(exc)) from exc
 
 
+def _staged_zip(song_id: str) -> dict | None:
+    return next(
+        (entry for entry in songs.list_staged()
+         if entry.get("id") == song_id and entry.get("kind") == "zip"),
+        None,
+    )
+
+
+def _resolve_staged_zip_dir(song_id: str) -> str:
+    entry = _staged_zip(song_id)
+    if not entry:
+        raise ValueError(f"No staged ZIP found for ID {song_id}.")
+    return entry["dir"]
+
+
+@app.post("/api/install-queue/local")
+def queue_add_local(body: dict):
+    _require_config()
+    song_id = str(body.get("song_id", "")).strip()
+    staged = _staged_zip(song_id)
+    if not staged:
+        raise HTTPException(404, "That staged ZIP is no longer available. Upload it again.")
+    try:
+        return INSTALL_QUEUE.add_local(song_id, staged["dir"], staged.get("name", ""))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @app.post("/api/install-queue/{action}")
 def queue_action(action: str):
     try:
@@ -1011,7 +1039,10 @@ def main() -> None:
     if args.restore_queue:
         if args.restore_queue.stat().st_size > 2000000:
             parser.error("Queue snapshot exceeds size bound")
-        INSTALL_QUEUE.restore(json.loads(args.restore_queue.read_text()))
+        INSTALL_QUEUE.restore(
+            json.loads(args.restore_queue.read_text()),
+            local_song_resolver=_resolve_staged_zip_dir,
+        )
 
     port = _resolve_launch_port(args.host, args.port, open_browser=not args.no_browser)
 
