@@ -27,6 +27,7 @@ const state = {
 	queue: { pending: [], history: [], active: null, paused: true },
 	queueError: "",
 	adding: new Set(),
+	localAdding: new Set(),
 	selected: null,
 };
 const duration = (s) =>
@@ -147,7 +148,7 @@ async function api(path, options = {}) {
 	const r = await fetch(path, {
 		...options,
 		headers: {
-			...(options.body ? { "Content-Type": "application/json" } : {}),
+			...(options.body && !(options.body instanceof FormData) ? { "Content-Type": "application/json" } : {}),
 			...options.headers,
 		},
 	});
@@ -377,6 +378,13 @@ function updateQueueButtons() {
 		button.disabled = state.removing || queued.has(key) || state.adding.has(key);
 		button.textContent = queued.has(key) ? "Queued ✓" : "Retry";
 	}
+	const queuedLocal = new Set([...state.queue.pending, ...(state.queue.active ? [state.queue.active] : [])]
+		.filter(e => e.source === "local").map(e => e.song_id));
+	for (const button of document.querySelectorAll("[data-retry-song-id]")) {
+		const key = button.dataset.retrySongId;
+		button.disabled = state.removing || queuedLocal.has(key) || state.localAdding.has(key);
+		button.textContent = queuedLocal.has(key) ? "Queued ✓" : "Retry";
+	}
 }
 function renderQueue(queue) {
 	state.queue = queue;
@@ -397,8 +405,8 @@ function renderQueue(queue) {
 	const signature = JSON.stringify([queue.pending, queue.history]);
 	if (state.queueSignature !== signature) {
 		state.queueSignature = signature;
-		$("queue-list").innerHTML = queue.pending.length ? queue.pending.map((entry, i) => `<li><span class="queue-number">${i + 1}</span><div><strong>${escapeHTML(entry.title)}</strong><small>BeatSaver ${escapeHTML(entry.map_id)} · Waiting</small></div><button data-queue-remove="${escapeHTML(entry.id)}" aria-label="Remove ${escapeHTML(entry.title)} from queue">×</button></li>`).join("") : '<li class="queue-empty">Your next beat starts in Discover.</li>';
-		$("queue-history").innerHTML = queue.history.length ? queue.history.map(entry => `<li><span class="queue-result ${escapeHTML(entry.status)}">${entry.status === "complete" ? "✓" : "!"}</span><div><strong>${escapeHTML(entry.title)}</strong><small>${escapeHTML(entry.status)}${entry.error ? ` · ${escapeHTML(entry.error)}` : ""}</small></div>${["failed", "cancelled"].includes(entry.status) ? `<button type="button" data-queue-retry="${escapeHTML(entry.id)}" data-retry-map="${escapeHTML(entry.map_id)}" aria-label="Retry ${escapeHTML(entry.title)}">Retry</button>` : ""}</li>`).join("") : '<li class="queue-empty">Completed installations will appear here.</li>';
+		$("queue-list").innerHTML = queue.pending.length ? queue.pending.map((entry, i) => `<li><span class="queue-number">${i + 1}</span><div><strong>${escapeHTML(entry.title)}</strong><small>${entry.source === "local" ? "Local ZIP" : `BeatSaver ${escapeHTML(entry.map_id)}`} · Waiting</small></div><button data-queue-remove="${escapeHTML(entry.id)}" aria-label="Remove ${escapeHTML(entry.title)} from queue">×</button></li>`).join("") : '<li class="queue-empty">Your next beat starts in Discover.</li>';
+		$("queue-history").innerHTML = queue.history.length ? queue.history.map(entry => `<li><span class="queue-result ${escapeHTML(entry.status)}">${entry.status === "complete" ? "✓" : "!"}</span><div><strong>${escapeHTML(entry.title)}</strong><small>${entry.source === "local" ? "Local ZIP" : `BeatSaver ${escapeHTML(entry.map_id)}`} · ${escapeHTML(entry.status)}${entry.error ? ` · ${escapeHTML(entry.error)}` : ""}</small></div>${["failed", "cancelled"].includes(entry.status) ? entry.source === "local" ? `<button type="button" data-queue-retry="${escapeHTML(entry.id)}" data-retry-song-id="${escapeHTML(entry.song_id)}" aria-label="Retry ${escapeHTML(entry.title)}">Retry</button>` : `<button type="button" data-queue-retry="${escapeHTML(entry.id)}" data-retry-map="${escapeHTML(entry.map_id)}" aria-label="Retry ${escapeHTML(entry.title)}">Retry</button>` : ""}</li>`).join("") : '<li class="queue-empty">Completed installations will appear here.</li>';
 	}
 	updateQueueButtons();
 	updateLibraryControls();
@@ -420,6 +428,67 @@ async function install(key, retryTitle = null) {
 	} finally {
 		state.adding.delete(key);
 		updateQueueButtons();
+	}
+}
+async function enqueueLocalSong(songId) {
+	if (state.removing || state.localAdding.has(songId)) return false;
+	if ([...state.queue.pending, ...(state.queue.active ? [state.queue.active] : [])]
+		.some(entry => entry.source === "local" && entry.song_id === songId)) return false;
+	state.localAdding.add(songId);
+	updateQueueButtons();
+	try {
+		await api("/api/install-queue/local", {
+			method: "POST",
+			body: JSON.stringify({song_id: songId}),
+		});
+		state.queueError = "";
+		renderQueue(await api("/api/install-queue"));
+		return true;
+	} catch (e) {
+		state.queueError = e.message;
+		renderQueue(state.queue);
+		return false;
+	} finally {
+		state.localAdding.delete(songId);
+		updateQueueButtons();
+	}
+}
+async function uploadLocalZip(event) {
+	const file = event.target.files?.[0];
+	if (!file) return;
+	const status = $("local-zip-status");
+	const retry = $("local-zip-retry");
+	retry.hidden = true;
+	if (!file.name.toLowerCase().endsWith(".zip")) {
+		status.textContent = "Choose a .zip map archive.";
+		event.target.value = "";
+		return;
+	}
+	event.target.disabled = true;
+	status.textContent = `Validating ${file.name}…`;
+	try {
+		const form = new FormData();
+		form.append("zip_file", file);
+		const result = await api("/api/songs/stage-zip", {method: "POST", body: form});
+		const song = result.staged;
+		if ([...state.queue.pending, ...(state.queue.active ? [state.queue.active] : [])]
+			.some(entry => entry.source === "local" && entry.song_id === song.id)) {
+			status.textContent = `“${song.name}” is already in the install queue.`;
+			return;
+		}
+		const added = await enqueueLocalSong(song.id);
+		if (added) {
+			status.textContent = `Validated “${song.name}” by ${song.artist || "Unknown artist"} and added it to the queue. Open Downloads and start the queue when Beat Saber is fully closed.`;
+		} else {
+			status.textContent = `Validated “${song.name}” and staged it locally, but it could not be queued: ${state.queueError || "it is already queued"}. Retry after resolving the queue issue.`;
+			retry.dataset.songId = song.id;
+			retry.hidden = false;
+		}
+	} catch (e) {
+		status.textContent = `ZIP rejected: ${e.message}`;
+	} finally {
+		event.target.value = "";
+		event.target.disabled = false;
 	}
 }
 async function queueAction(action, entryId = null) {
@@ -715,6 +784,17 @@ async function initialize() {
 	$("queue-clear").onclick = () => queueAction("clear");
 	$("theme-settings").onclick = theme;
 	$("close-details").onclick = () => $("details").close();
+	$("local-zip-input").onchange = safely(uploadLocalZip);
+	$("local-zip-retry").onclick = safely(async () => {
+		const button = $("local-zip-retry");
+		const added = await enqueueLocalSong(button.dataset.songId);
+		if (added) {
+			$("local-zip-status").textContent = "The staged ZIP was added to the queue. Open Downloads and start the queue when Beat Saber is fully closed.";
+			button.hidden = true;
+		} else {
+			$("local-zip-status").textContent = `The staged ZIP could not be queued: ${state.queueError || "it is already queued"}.`;
+		}
+	});
 	$("search-form").onsubmit = safely(async (e) => {
 		e.preventDefault();
 		await search();
@@ -931,7 +1011,9 @@ document.addEventListener("click", (event) => {
 	const button = event.target.closest("[data-queue-retry]");
 	if (!button || button.disabled) return;
 	const entry = state.queue.history.find(e => e.id === button.dataset.queueRetry);
-	if (entry && ["failed", "cancelled"].includes(entry.status)) install(entry.map_id, entry.title);
+if (!entry || !["failed", "cancelled"].includes(entry.status)) return;
+if (entry.source === "local") enqueueLocalSong(entry.song_id);
+else install(entry.map_id, entry.title);
 });
 document.addEventListener(
 	"error",

@@ -10,6 +10,7 @@ import re
 import threading
 import time
 from collections import deque
+from pathlib import Path
 
 from . import deploy
 
@@ -22,6 +23,7 @@ class InstallQueue:
         self._lock = threading.RLock()
         self._pending = []
         self._active = None
+        self._song_dirs = {}
         self._history = deque(maxlen=128)
         self._paused = True
         self._message = ""
@@ -39,7 +41,7 @@ class InstallQueue:
                 "error": self._error,
             }
 
-    def restore(self, snapshot):
+    def restore(self, snapshot, local_song_resolver=None):
         """Explicit operator-only startup handoff; always paused, never resume writes."""
         if not isinstance(snapshot, dict) or snapshot.get("active") is not None or snapshot.get("paused") is not True:
             raise ValueError("Only an idle paused queue can be restored")
@@ -52,20 +54,42 @@ class InstallQueue:
         ):
             raise ValueError("Invalid queue snapshot bounds")
 
+        restored_song_dirs = {}
+
         def clean(entry, waiting):
-            if (
-                not isinstance(entry, dict)
-                or not re.fullmatch(r"[0-9a-f]{1,12}", str(entry.get("map_id", "")))
-                or not re.fullmatch(r"[0-9]{1,32}", str(entry.get("id", "")))
-                or entry.get("status") not in ({"queued"} if waiting else {"failed", "complete", "cancelled"})
+            if not isinstance(entry, dict) or not re.fullmatch(
+                r"[0-9]{1,32}", str(entry.get("id", ""))
+            ) or entry.get("status") not in (
+                {"queued"} if waiting else {"failed", "complete", "cancelled"}
             ):
                 raise ValueError("Invalid queue snapshot entry")
             result = {
                 "id": str(entry["id"]),
-                "map_id": entry["map_id"],
                 "title": str(entry.get("title", ""))[:200],
                 "status": entry["status"],
             }
+            if entry.get("source") == "local":
+                song_id = str(entry.get("song_id", ""))
+                if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", song_id):
+                    raise ValueError("Invalid queue snapshot entry")
+                result.update(source="local", song_id=song_id)
+                if waiting:
+                    if local_song_resolver is None:
+                        raise ValueError("Cannot restore local songs without resolving staged ZIPs")
+                    try:
+                        song_dir = local_song_resolver(song_id)
+                    except (KeyError, OSError, ValueError) as exc:
+                        raise ValueError(f"Staged local ZIP is unavailable: {song_id}") from exc
+                    if not song_dir:
+                        raise ValueError(f"Staged local ZIP is unavailable: {song_id}")
+                    restored_song_dirs[result["id"]] = str(song_dir)
+            else:
+                map_id = str(entry.get("map_id", ""))
+                if entry.get("source") not in (None, "beatsaver") or not re.fullmatch(
+                    r"[0-9a-f]{1,12}", map_id
+                ):
+                    raise ValueError("Invalid queue snapshot entry")
+                result["map_id"] = map_id
             if not waiting:
                 for key in ("job_id", "exit_code", "error"):
                     if key in entry:
@@ -74,12 +98,18 @@ class InstallQueue:
 
         entries = [clean(e, True) for e in pending]
         results = [clean(e, False) for e in history]
-        if len({e["map_id"] for e in entries}) != len(entries):
+
+        def identity(entry):
+            return (entry.get("source", "beatsaver"),
+                    entry.get("song_id", entry.get("map_id")))
+
+        if len({identity(e) for e in entries}) != len(entries):
             raise ValueError("Duplicate pending maps in snapshot")
         with self._lock:
             if self._thread or self._active or self._pending or self._history:
                 raise ValueError("Cannot restore over an existing queue")
             self._pending = entries
+            self._song_dirs = restored_song_dirs
             self._history.extend(results)
             self._error = bool(snapshot.get("error"))
             self._message = "Queue preserved after service update. Review Downloads and resume manually."
@@ -93,7 +123,7 @@ class InstallQueue:
         if not re.fullmatch(r"[0-9a-f]{1,12}", key):
             raise ValueError("A valid BeatSaver map key is required.")
         with self._lock:
-            if any(e["map_id"] == key for e in self._pending + ([self._active] if self._active else [])):
+            if any(e.get("map_id") == key for e in self._pending + ([self._active] if self._active else [])):
                 raise ValueError("This map is already queued or installing.")
             if len(self._pending) >= self.MAX_PENDING:
                 raise ValueError("Queue is full (64 pending maps).")
@@ -106,16 +136,44 @@ class InstallQueue:
             self._pending.append(entry)
             return dict(entry)
 
+    def add_local(self, song_id, song_dir, title=""):
+        key = str(song_id).strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", key):
+            raise ValueError("A valid staged ZIP ID is required.")
+        directory = Path(song_dir)
+        if not directory.is_dir():
+            raise ValueError("The staged song folder is missing; upload the ZIP again.")
+        with self._lock:
+            local_entries = self._pending + ([self._active] if self._active else [])
+            if any(e.get("source") == "local" and e.get("song_id") == key
+                   for e in local_entries):
+                raise ValueError("This local song is already queued or installing.")
+            if len(self._pending) >= self.MAX_PENDING:
+                raise ValueError("Queue is full (64 pending maps).")
+            entry = {
+                "id": str(time.time_ns()),
+                "source": "local",
+                "song_id": key,
+                "title": str(title).strip()[:200] or "Local song",
+                "status": "queued",
+            }
+            self._pending.append(entry)
+            self._song_dirs[entry["id"]] = str(directory.resolve())
+            return dict(entry)
+
     def remove(self, entry_id):
         with self._lock:
             for i, entry in enumerate(self._pending):
                 if entry["id"] == entry_id:
                     self._pending.pop(i)
+                    self._song_dirs.pop(entry_id, None)
                     return
             raise ValueError("Pending map not found; it may already be installing.")
 
     def clear(self):
         with self._lock:
+            for entry in self._pending:
+                self._song_dirs.pop(entry["id"], None)
             self._pending.clear()
             self._paused = True
             self._error = False
@@ -152,7 +210,14 @@ class InstallQueue:
                     return
                 entry = self._pending[0]
                 try:
-                    argv = deploy.DeployOptions(additive=True, map_id=entry["map_id"]).build_argv()
+                    if entry.get("source") == "local":
+                        song_dir = self._song_dirs.get(entry["id"])
+                        if song_dir is None:
+                            raise ValueError("The staged local song is missing; upload the ZIP again.")
+                        options = deploy.DeployOptions(additive=True, song_dir=song_dir)
+                    else:
+                        options = deploy.DeployOptions(additive=True, map_id=entry["map_id"])
+                    argv = options.build_argv()
                     job = self.runner.start(argv, label="Install " + entry["title"])
                 except Exception as exc:
                     self._error = True
@@ -162,6 +227,7 @@ class InstallQueue:
                         self._thread = None
                         return
                     self._pending.pop(0)
+                    self._song_dirs.pop(entry["id"], None)
                     entry.update(status="failed", exit_code=None, error=str(exc)[:512])
                     self._history.appendleft(dict(entry))
                     self._message = "Could not start " + entry["title"] + "; continuing with the next map."
@@ -179,6 +245,7 @@ class InstallQueue:
                 )
                 self._history.appendleft(dict(entry))
                 self._active = None
+                self._song_dirs.pop(entry["id"], None)
                 if job.cancelled or job.exit_code != 0:
                     # Keep a bounded reason per failed job before the runner replaces
                     # its log with the next installation. Never execute log content.
