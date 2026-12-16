@@ -19,6 +19,7 @@ import zipfile
 from ftplib import FTP, error_perm
 from pathlib import Path
 
+import map_repairs
 from additive_library import BASE, MAX_BYTES, decode, descriptor, encode, fnv, paths
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -214,11 +215,6 @@ def download(map_id, destination):
     if not versions:
         raise ValueError("BeatSaver map has no version")
     version = versions[0]
-    for d in version.get("diffs", []):
-        if d.get("ne") or d.get("me") or d.get("chroma"):
-            raise ValueError("Map requires unsupported extensions: " + ", ".join(
-                label for key, label in (("ne", "Noodle Extensions"), ("me", "Mapping Extensions"), ("chroma", "Chroma")) if d.get(key)
-            ) + " in " + str(d.get("difficulty", "unknown difficulty")) + ". Mod-dependent maps cannot be installed safely.")
     url = version["downloadURL"]
     u = urllib.parse.urlparse(url)
     if u.scheme != "https" or not u.hostname or not u.hostname.endswith(".beatsaver.com"):
@@ -226,6 +222,7 @@ def download(map_id, destination):
     data = fetch(url, 100000000)
     destination = Path(destination).resolve()
     destination.mkdir()
+    (destination.parent / f"beatsaver-{match[1].lower()}-original.zip").write_bytes(data)
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         entries = z.infolist()
         if len(entries) > 1000 or sum(i.file_size for i in entries) > 300000000:
@@ -377,42 +374,99 @@ def install(config, map_id="", song_dir="", report_dir=None):
             importer = helper("import_v3_additive.py")
             prepare = helper("prepare_additive_bundle.py")
             media = helper("prepare_additive_media.py")
-            if not str(info.get("_version", "")).startswith("2."):
-                print("[additive] Converting supported InfoV4/V4 charts to the PS4 format...", flush=True)
-                v4_source = tmp / "v4-source"
-                helper("import_v4_additive.py").normalize(source, v4_source, prepare.local_file)
-                source = v4_source
-            print("[additive] Validating and converting map/audio...", flush=True)
-            normalized = tmp / "normalized"
-            import_report = importer.import_song(source, normalized)
+            v4_importer = helper("import_v4_additive.py")
+            original_source = source
+            source_metadata = original_source / "beatsaver-metadata.json"
+            attempt_number = 0
+
+            def conversion_attempt(repair_source):
+                nonlocal attempt_number, info
+                attempt_number += 1
+                info_paths = [
+                    path for path in repair_source.iterdir()
+                    if path.is_file() and path.name.casefold() == "info.dat"
+                ]
+                if len(info_paths) != 1:
+                    raise ValueError("one Info.dat required")
+                info = json.loads(info_paths[0].read_text(encoding="utf-8-sig"))
+                attempt_source = repair_source
+                if not str(info.get("_version", "")).startswith("2."):
+                    print("[additive] Converting supported InfoV4/V4 charts to the PS4 format...", flush=True)
+                    attempt_source = tmp / f"v4-source-{attempt_number}"
+                    v4_importer.normalize(repair_source, attempt_source, prepare.local_file)
+
+                print("[additive] Validating and converting map/audio...", flush=True)
+                normalized = tmp / f"normalized-{attempt_number}"
+                import_report = importer.import_song(attempt_source, normalized)
+                template = tmp / f"template-{attempt_number}.bundle"
+                seed = template_seed if template_seed is not None else read(
+                    ftp, BASE + "/template.bundle", 200000001, missing=True
+                )
+                if seed is None:
+                    local = Path(config.get("additive_template", ""))
+                    if not local.is_file():
+                        raise ValueError(
+                            "Empty library needs a one-time legal conversion template; set its local path in Settings."
+                        )
+                    seed = local.read_bytes()
+                    if len(seed) > 200000000:
+                        raise ValueError("Conversion template exceeds size bound")
+                template.write_bytes(seed)
+                out = tmp / f"prepared-{attempt_number}"
+                source_info = next(
+                    path for path in attempt_source.iterdir()
+                    if path.name.casefold() == "info.dat"
+                )
+                attempt_info = json.loads(source_info.read_text(encoding="utf-8-sig"))
+                original_audio = prepare.local_file(attempt_source, attempt_info["_songFilename"])
+                manifest = prepare.prepare(normalized, template, out, original_audio=original_audio)
+                if manifest.get("characteristics") and cap.get("library_format", 1) < 4:
+                    raise ValueError("Update the OrBeats plugin in Settings for native characteristics.")
+                if manifest.get("presentation") and cap.get("library_format", 1) < 3:
+                    raise ValueError("Update the OrBeats plugin in Settings for authored colors, loudness and offsets.")
+                if (manifest.get("native_v4") or manifest.get("environment") not in (None, "WeaveEnvironment")) and cap.get("native_maps") != 1:
+                    raise ValueError("This map requires the native-map plugin update in Settings before importing.")
+
+                menu = tmp / f"media-{attempt_number}"
+                media_result = media.prepare(
+                    attempt_source, out / "manifest.json", menu
+                )
+                return {
+                    "source": attempt_source,
+                    "normalized": normalized,
+                    "import_report": import_report,
+                    "out": out,
+                    "manifest": manifest,
+                    "menu": menu,
+                    "media_result": media_result,
+                }
+
+            def report_repair(script, changed_files):
+                print(
+                    f"[additive] Applied {script} to {len(changed_files)} map file(s); "
+                    "re-scanning before retry.",
+                    flush=True,
+                )
+
+            prepared, _repair_source = map_repairs.process_with_repairs(
+                original_source,
+                tmp / "repair-source",
+                conversion_attempt,
+                on_repair=report_repair,
+            )
+            source = prepared["source"]
+            normalized = prepared["normalized"]
+            import_report = prepared["import_report"]
+            out = prepared["out"]
+            manifest = prepared["manifest"]
+            menu = prepared["menu"]
+            m = prepared["media_result"]
             for difficulty, count in import_report.get("ignored_v2_wall_placeholders", {}).items():
                 print(f"[additive] Ignored {count} all-zero legacy wall placeholders in {difficulty}; playable walls retained.", flush=True)
             for difficulty, speed in import_report.get("default_njs", {}).items():
                 print(f"[additive] Using native default note jump speed: {difficulty} {speed}.", flush=True)
             for skipped in import_report.get("skipped_difficulties", []):
                 print("[additive] Not installed: " + skipped, flush=True)
-            template = tmp / "template.bundle"
-            seed = template_seed if template_seed is not None else read(ftp, BASE + "/template.bundle", 200000001, missing=True)
-            if seed is None:
-                local = Path(config.get("additive_template", ""))
-                if not local.is_file():
-                    raise ValueError(
-                        "Empty library needs a one-time legal conversion template; set its local path in Settings."
-                    )
-                seed = local.read_bytes()
-                if len(seed) > 200000000:
-                    raise ValueError("Conversion template exceeds size bound")
-            template.write_bytes(seed)
-            out = tmp / "prepared"
-            source_info = next(p for p in source.iterdir() if p.name.lower() == "info.dat")
-            original_audio = prepare.local_file(source, json.loads(source_info.read_text(encoding="utf-8-sig"))["_songFilename"])
-            manifest = prepare.prepare(normalized, template, out, original_audio=original_audio)
-            if manifest.get('characteristics') and cap.get('library_format',1)<4:
-                raise ValueError('Update the OrBeats plugin in Settings for native characteristics.')
-            if manifest.get('presentation') and cap.get('library_format', 1) < 3:
-                raise ValueError('Update the OrBeats plugin in Settings for authored colors, loudness and offsets.')
-            if (manifest.get('native_v4') or manifest.get('environment') not in (None, 'WeaveEnvironment')) and cap.get('native_maps') != 1:
-                raise ValueError('This map requires the native-map plugin update in Settings before importing.')
             if manifest["audio_codec"] == "vorbis":
                 print(f"[additive] Audio: original Vorbis packets at {manifest['audio_sample_rate']} Hz, without lossy re-encoding.", flush=True)
             else:
@@ -435,8 +489,6 @@ def install(config, map_id="", song_dir="", report_dir=None):
                 manifest = retained_manifest
                 (out / manifest["bundle"]["file"]).write_bytes(retained)
                 (out / "manifest.json").write_text(json.dumps(manifest))
-            menu = tmp / "media"
-            m = media.prepare(source, out / "manifest.json", menu)
             if m.get("preview_adjusted"):
                 print(f"[additive] Menu preview bounded to {m['preview_duration_seconds']:.3f}s within the audio; gameplay unchanged.", flush=True)
             blobs = [

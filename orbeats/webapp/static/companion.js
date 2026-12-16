@@ -10,7 +10,6 @@ const escapeHTML = (v) =>
 const state = {
 	page: 0,
 	maps: [],
-	wallChecks: new Map(),
 	songs: [],
 	selectedSongs: new Set(),
 	editingSelection: false,
@@ -217,33 +216,6 @@ function mapData(map) {
 		diffs: v.diffs || [],
 	};
 }
-// These flags can reveal blockers, not prove that an archive will convert.
-// Keep this aligned with the fail-closed whole-pack import policy.
-function compatibility(map) {
-	const diffs = map.versions?.[0]?.diffs;
-	const wallBlockers = state.wallChecks.get(map.versions?.[0]?.hash)?.blockers || [];
-	if (wallBlockers.length) return {status: "unsupported", label: "Not compatible", reason: wallBlockers.join("; ")};
-	if (!Array.isArray(diffs) || !diffs.length) return {status: "unknown", label: "Needs validation", reason: "Chart metadata is missing. The archive will be validated before installation."};
-	const reasons = new Set();
-	let incomplete = false;
-	const mods = {ne: "Noodle Extensions", me: "Mapping Extensions", chroma: "Chroma", cinema: "Cinema"};
-	for (const d of diffs) {
-		if (!d || typeof d !== "object") { incomplete = true; continue; }
-		if (d.characteristic && !["Standard", "OneSaber", "NoArrows", "90Degree", "360Degree"].includes(d.characteristic)) reasons.add(`${d.characteristic} charts are unsupported`);
-		if (!d.characteristic || !["Easy", "Normal", "Hard", "Expert", "ExpertPlus"].includes(d.difficulty)) incomplete = true;
-		for (const [key, label] of Object.entries(mods)) {
-			if (d[key] === true) reasons.add(label);
-			else if (d[key] !== false) incomplete = true;
-		}
-		if (Array.isArray(d.requirements) && d.requirements.length) reasons.add("Declared mod requirements");
-	}
-	if (reasons.size) return {status: "unsupported", label: "Not compatible", reason: [...reasons].join("; ") + ". OrBeats refuses the whole pack rather than stripping unsupported charts/effects."};
-	return incomplete ? {status: "unknown", label: "Needs validation", reason: "Some compatibility flags are missing. The archive will be validated before installation."} : {status: "likely", label: "No known blockers", reason: "Metadata check only, not a compatibility guarantee. Chart format, geometry, lighting and audio are validated from the downloaded archive before installation."};
-}
-function compatibilityBadge(map) {
-	const c = compatibility(map), icon = c.status === "unsupported" ? "✕" : c.status === "likely" ? "✓" : "?";
-	return `<span class="compatibility compatibility-${c.status}" title="${escapeHTML(c.reason)}">${icon} ${c.label}</span>`;
-}
 function votes(stats) {
 	return [stats.upvotes, stats.downvotes].every(n => Number.isSafeInteger(n) && n >= 0) && Number.isSafeInteger(stats.upvotes + stats.downvotes) ? stats.upvotes + stats.downvotes : null;
 }
@@ -254,8 +226,7 @@ function rating(stats) {
 }
 function card(map, index) {
 	const { meta, v, stats, title, artist, mapper, diffs } = mapData(map);
-	const c = compatibility(map);
-	return `<article class="card">${artwork(title, imageURL(v.coverURL), mediaURL(v.previewURL))}<h3 title="${escapeHTML(title)}">${escapeHTML(title)}</h3><p class="artist">${escapeHTML(artist)}</p><p class="mapper">Mapped by ${escapeHTML(mapper)}</p><div class="meta"><span>◷ ${duration(meta.duration)}</span><span>♫ ${number(meta.bpm)} BPM</span>${rating(stats)}</div><div class="diffs">${diffBadges(diffs)}</div>${compatibilityBadge(map)}<div class="meta"><span title="${escapeHTML(map.uploaded || v.createdAt || "Upload time unavailable")}">${relativeDate(map.uploaded || v.createdAt)}</span></div><div class="card-bottom"><button data-detail="${index}">View details</button><button class="primary" data-install="${escapeHTML(map.id)}" data-unsupported="${c.status === "unsupported"}" title="${escapeHTML(c.reason)}">Add to queue ＋</button></div></article>`;
+	return `<article class="card">${artwork(title, imageURL(v.coverURL), mediaURL(v.previewURL))}<h3 title="${escapeHTML(title)}">${escapeHTML(title)}</h3><p class="artist">${escapeHTML(artist)}</p><p class="mapper">Mapped by ${escapeHTML(mapper)}</p><div class="meta"><span>◷ ${duration(meta.duration)}</span><span>♫ ${number(meta.bpm)} BPM</span>${rating(stats)}</div><div class="diffs">${diffBadges(diffs)}</div><div class="meta"><span title="${escapeHTML(map.uploaded || v.createdAt || "Upload time unavailable")}">${relativeDate(map.uploaded || v.createdAt)}</span></div><div class="card-bottom"><button data-detail="${index}">View details</button><button class="primary" data-install="${escapeHTML(map.id)}">Add to queue ＋</button></div></article>`;
 }
 async function search(reset = true) {
 	if (reset) state.page = 0;
@@ -282,16 +253,8 @@ async function search(reset = true) {
 }
 function renderDiscovery() {
 	const maps = state.maps;
-	let hidden = 0;
-	const cards = maps.map((map, index) => {
-		if ($("hide-incompatible").checked && compatibility(map).status === "unsupported") {
-			hidden++;
-			return "";
-		}
-		return card(map, index);
-	}).join("");
-	$("results").innerHTML = cards || `<div class="empty">${maps.length ? "No maps shown. Try another page or turn off the incompatibility filter." : "No maps found. Try another search."}</div>`;
-	$("compatibility-summary").textContent = `${hidden} known incompatible maps hidden on this page. Unknown maps stay visible; wall layers require an archive check in Details.`;
+	const cards = maps.map((map, index) => card(map, index)).join("");
+	$("results").innerHTML = cards || '<div class="empty">No maps found. Try another search.</div>';
 	$("page-number").textContent = "Page " + (state.page + 1);
 	$("previous").disabled = state.page === 0;
 	$("next").disabled = maps.length < 20;
@@ -303,30 +266,9 @@ function showDetails(index, installedId = null) {
 	const { meta, v, stats, title, artist, mapper, diffs } = mapData(map);
 	state.selected = map;
 	const bool = (v) => (v ? "Yes" : "No");
-	const c = compatibility(map);
 	$("detail-content").innerHTML =
-		`<div class="detail-top">${installedId ? installedArtwork(title, installedId) : artwork(title, imageURL(v.coverURL), mediaURL(v.previewURL))}<div><span class="eyebrow">BEATSAVER ${escapeHTML(map.id)}</span><h2>${escapeHTML(title)}</h2><p>${escapeHTML(artist)}<br>Mapped by ${escapeHTML(mapper)}</p><div class="diffs">${diffBadges(diffs)}</div>${installedId ? `<button class="danger" data-remove="${escapeHTML(installedId)}">Remove from PS4</button>` : `<button class="primary" data-install="${escapeHTML(map.id)}" data-unsupported="${c.status === "unsupported"}" title="${escapeHTML(c.reason)}">Add to queue ＋</button>`}</div></div><div class="stats"><div><strong>${duration(meta.duration)}</strong><small>DURATION</small></div><div><strong>${number(meta.bpm)}</strong><small>BPM</small></div><div>${rating(stats)}<small>BEATSAVER SCORE</small></div><div><strong>${number(stats.upvotes)} / ${number(stats.downvotes)}</strong><small>UP / DOWN VOTES</small></div></div><p>${compatibilityBadge(map)}</p><p class="hint">${escapeHTML(c.reason)}</p><button type="button" id="check-walls">Check wall layers (downloads archive)</button><p id="wall-check-result" class="hint" aria-live="polite">${escapeHTML(state.wallChecks.get(v.hash)?.message || "BeatSaver metadata does not contain wall layers. This check does not install anything.")}</p><p title="${escapeHTML(map.uploaded || v.createdAt || "")}">Uploaded ${escapeHTML(relativeDate(map.uploaded || v.createdAt))}<br>Curated: ${bool(map.curatedAt)} · Ranked: ${bool(map.ranked || map.blRanked)} · Tags: ${escapeHTML((map.tags || []).join(", "))}</p><p class="description">${escapeHTML(map.description || "No mapper description supplied.")}</p><div class="table-wrap"><table><thead><tr><th>Chart</th><th>Notes / bombs / walls</th><th>NPS</th><th>NJS</th><th>Stars</th><th>Requirements</th></tr></thead><tbody>${diffs.map((d) => `<tr><td>${escapeHTML(d.characteristic)} ${escapeHTML(d.difficulty)}</td><td>${number(d.notes)} / ${number(d.bombs)} / ${number(d.obstacles)}</td><td>${number(d.nps)}</td><td>${number(d.njs)}</td><td>${number(d.stars || d.blStars)}</td><td>${escapeHTML([d.ne && "Noodle Extensions", d.me && "Mapping Extensions", d.chroma && "Chroma", d.cinema && "Cinema"].filter(Boolean).join(", ") || "Vanilla")}</td></tr>`).join("")}</tbody></table></div><p class="hint">Support: validated vanilla V2/V3/V4, arcs, chains, native V4 NJS/lighting, available stock environments, Standard, One Saber, No Arrows and 90°/360° characteristics. Expanded features require OrBeats 0.8075; hardware validation is pending. Mod-dependent effects remain unsupported. Unsupported formats and requirements are explicitly refused, not silently removed. Original maps are downloaded and converted in temporary storage, not kept as a local song library.</p><details><summary>Complete BeatSaver API data</summary><pre>${escapeHTML(JSON.stringify(map, null, 2))}</pre></details><p><a href="https://beatsaver.com/maps/${escapeHTML(map.id)}" target="_blank" rel="noopener noreferrer">Open on BeatSaver ↗</a></p>`;
+		`<div class="detail-top">${installedId ? installedArtwork(title, installedId) : artwork(title, imageURL(v.coverURL), mediaURL(v.previewURL))}<div><span class="eyebrow">BEATSAVER ${escapeHTML(map.id)}</span><h2>${escapeHTML(title)}</h2><p>${escapeHTML(artist)}<br>Mapped by ${escapeHTML(mapper)}</p><div class="diffs">${diffBadges(diffs)}</div>${installedId ? `<button class="danger" data-remove="${escapeHTML(installedId)}">Remove from PS4</button>` : `<button class="primary" data-install="${escapeHTML(map.id)}">Add to queue ＋</button>`}</div></div><div class="stats"><div><strong>${duration(meta.duration)}</strong><small>DURATION</small></div><div><strong>${number(meta.bpm)}</strong><small>BPM</small></div><div>${rating(stats)}<small>BEATSAVER SCORE</small></div><div><strong>${number(stats.upvotes)} / ${number(stats.downvotes)}</strong><small>UP / DOWN VOTES</small></div></div><p title="${escapeHTML(map.uploaded || v.createdAt || "")}">Uploaded ${escapeHTML(relativeDate(map.uploaded || v.createdAt))}<br>Curated: ${bool(map.curatedAt)} · Ranked: ${bool(map.ranked || map.blRanked)} · Tags: ${escapeHTML((map.tags || []).join(", "))}</p><p class="description">${escapeHTML(map.description || "No mapper description supplied.")}</p><div class="table-wrap"><table><thead><tr><th>Chart</th><th>Notes / bombs / walls</th><th>NPS</th><th>NJS</th><th>Stars</th><th>Requirements</th></tr></thead><tbody>${diffs.map((d) => `<tr><td>${escapeHTML(d.characteristic)} ${escapeHTML(d.difficulty)}</td><td>${number(d.notes)} / ${number(d.bombs)} / ${number(d.obstacles)}</td><td>${number(d.nps)}</td><td>${number(d.njs)}</td><td>${number(d.stars || d.blStars)}</td><td>${escapeHTML([d.ne && "Noodle Extensions", d.me && "Mapping Extensions", d.chroma && "Chroma", d.cinema && "Cinema"].filter(Boolean).join(", ") || "Vanilla")}</td></tr>`).join("")}</tbody></table></div><p class="hint">Original maps are downloaded and converted in temporary storage, not kept as a local song library.</p><details><summary>Complete BeatSaver API data</summary><pre>${escapeHTML(JSON.stringify(map, null, 2))}</pre></details><p><a href="https://beatsaver.com/maps/${escapeHTML(map.id)}" target="_blank" rel="noopener noreferrer">Open on BeatSaver ↗</a></p>`;
 	updateQueueButtons();
-	$("check-walls").onclick = safely(async () => {
-		const button = $("check-walls");
-		button.disabled = true;
-		$("wall-check-result").textContent = "Downloading and checking the exact archive…";
-		try {
-			const result = await api(`/api/orbis/map/${encodeURIComponent(map.id)}/walls`, {method: "POST"});
-			if (result.hash !== v.hash) throw Error("The map was updated. Search again before checking this version.");
-			state.wallChecks.set(result.hash, result);
-			renderDiscovery();
-			if (state.selected !== map || !button.isConnected) return;
-			$("wall-check-result").textContent = result.blockers.length ? result.blockers.join("; ") : result.message;
-			for (const install of $("detail-content").querySelectorAll("[data-install]")) {
-				install.dataset.unsupported = String(compatibility(map).status === "unsupported");
-				install.title = compatibility(map).reason;
-			}
-			updateQueueButtons();
-		} catch (e) {
-			if (button.isConnected) $("wall-check-result").textContent = `Not checked: ${e.message}`;
-		} finally { button.disabled = false; }
-	});
 	$("details").showModal();
 }
 function cleanLogLine(line) {
@@ -418,7 +360,6 @@ async function install(key, retryTitle = null) {
 	updateQueueButtons();
 	try {
 		const map = state.maps.find(m => m.id === key) || (state.selected?.id === key ? state.selected : null);
-		if (map && compatibility(map).status === "unsupported") throw Error(compatibility(map).reason);
 		await api("/api/install-queue", { method: "POST", body: JSON.stringify({ map_id: key, title: retryTitle ?? (map ? mapData(map).title : key) }) });
 		state.queueError = "";
 		renderQueue(await api("/api/install-queue"));
@@ -800,7 +741,6 @@ async function initialize() {
 		await search();
 	});
 	for (const id of ["sort", "period"]) $(id).onchange = safely(() => search());
-	$("hide-incompatible").onchange = renderDiscovery;
 	$("previous").onclick = safely(async () => {
 		if (state.page) state.page--;
 		await search(false);
