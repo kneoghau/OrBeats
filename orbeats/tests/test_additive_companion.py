@@ -445,14 +445,3 @@ def test_optional_read_proves_absent_parent_but_refuses_denied_listing():
     with pytest.raises(ValueError, match='Cannot inspect existing'):
         app.read(f, path, missing=True)
     assert not f.writes
-
-
-@pytest.mark.parametrize('flag,label',[('ne','Noodle Extensions'),('me','Mapping Extensions'),('chroma','Chroma')])
-def test_extension_refusal_names_requirement_and_difficulty(monkeypatch,tmp_path,flag,label):
-    import urllib.request
-    class Response(io.BytesIO):
-        def geturl(self):return 'https://api.beatsaver.com/maps/id/a'
-    monkeypatch.setattr(urllib.request,'urlopen',lambda *a,**kw:Response(json.dumps({'versions':[{'diffs':[{'difficulty':'Expert',flag:True}]}]}).encode()))
-    with pytest.raises(ValueError,match=label+' in Expert'):
-        app.download('a',tmp_path/'download')
-    assert not (tmp_path/'download').exists()

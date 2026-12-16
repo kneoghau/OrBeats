@@ -1,3 +1,14 @@
+## 0.5404 — iterative known-error map repair
+
+- Retry mapped additive-import failures after applying a verified repair to a
+  private map copy; re-scan for a different error, with each supplied script
+  limited to one run per map. Preserve the final refusal when no safe repair
+  applies or processing still fails.
+- Retain BeatSaver source ZIP bytes during processing and leave staged local ZIP
+  contents unchanged. Repair only extracted working copies.
+- Keep BeatSaver metadata preflight from prematurely refusing extension maps;
+  supported importer checks still run after the approved strip attempt.
+
 ## 0.5403 — Legacy editor metadata and actionable refusals
 
 - Normalize only validated V3 legacy editor cursor/bookmark aliases; reject

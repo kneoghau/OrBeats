@@ -1,3 +1,8 @@
+## 0.7.42 — show every Discover result
+
+- Remove the known-incompatibility filter and compatibility blocker presentation.
+  Search results remain visible; import validation and repair run during install.
+
 ## 0.7.41 — Local ZIP uploads from Discover
 
 - Select a locally saved map ZIP on Discover; validate and stage it, then add
