@@ -1,0 +1,12 @@
+{
+  "commit": "2204367fcd0acf6423b0edddf50fbd478564c7ef",
+  "run": 49860971810,
+  "url": "https://github.com/kneoghau/OrBeats/actions/runs/49860971810",
+  "linux": "failure",
+  "windows": "skipped",
+  "release_approved": false,
+  "ps4_operations": false,
+  "logs": {
+    "reports/linux-ci-report/linux-tests.txt": "FAILED tests/test_desktop_backend.py::test_packaged_fresh_library_and_current_address_without_network[False] - ValueError: Fresh-library packaged regression failed: [worker] Python task entry reached\n[worker] Verifying bundled runtime\n[worker] Runtime verified; activating bundled media libraries\n[worker] Bundled media active; loading task dispatcher\n[worker] Entering pipeline script\nTraceback (most recent call last):\n  File \"/home/runner/work/OrBeats/OrBeats/desktop/backend/entrypoint.py\", line 228, in <module>\n    main()\n  File \"/home/runner/work/OrBeats/OrBeats/desktop/backend/entrypoint.py\", line 205, in main\n    task(sys.argv[2:])\n  File \"/home/runner/work/OrBeats/OrBeats/desktop/backend/entrypoint.py\", line 87, in task\n    runpy.run_path(str(script), run_name=\"__main__\")\n  File \"<frozen runpy>\", line 287, in run_path\n  File \"<frozen runpy>\", line 98, in _run_module_code\n  File \"<frozen runpy>\", line 88, in _run_code\n  File \"/tmp/pytest-of-runner/pytest-0/test_packaged_fresh_library_an0/fresh-library-runtime/tools/full_custom_song_pipeline.py\", line 4, in <module>\n    import additive_companion as core\n  File \"/tmp/pytest-of-runner/pytest-0/test_packaged_fresh_library_an0/fresh-library-runtime/tools/additive_companion.py\", line 22, in <module>\n    import map_repairs\nModuleNotFoundError: No module named 'map_repairs'\nFAILED tests/test_desktop_backend.py::test_real_nested_pipeline_startup_and_additive_refusal[False] - json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)\nFAILED tests/test_desktop_backend.py::test_setup_worker_keeps_http_responsive_and_refuses_invalid_template[False] - json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)\n====== 10 failed, 1309 passed, 119 skipped, 1 warning in 81.99s (0:01:21) ======\n"
+  }
+}
