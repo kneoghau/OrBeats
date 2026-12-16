@@ -1,12 +1,14 @@
-## 0.1.23 — import fidelity, library management and clearer setup
+## 0.1.23 — sequential map repairs and visible search results
 
-- Align the incompatibility checkbox with its label and keep a 44px click target.
-- Established profiles with completed imports open Discover without falsely
-  marking setup validated; pending extraction restoration still forces Setup.
-- Bundle pipeline0.5403/web0.7.40: validated legacy chart editor aliases and
-  actionable unsupported-value/mod/retained-score messages. Native pair unchanged.
-- Publish the combined 0.1.21–0.1.23 candidate changes for Windows and Linux;
-  see [release notes](../docs/releases/0.1.23.md) for validation and limits.
+- Re-scan maps after each verified repair and run another mapped repair for a
+  newly surfaced error; bound retries and preserve errors when no progress is
+  possible.
+- Keep all Discover results visible; remove the known-incompatibility filter and
+  known-blocker result content.
+- Bundle pipeline 0.5404 and web interface 0.7.42. Main 0.8079 and Extras
+  0.0015 remain unchanged.
+- See [release notes](../docs/releases/0.1.23.md) for exact artifacts, evidence,
+  pre-release status, and remaining platform/source-closure gaps.
 
 ## 0.1.22 — local batch/import testing candidate, unreleased
 

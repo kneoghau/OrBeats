@@ -1,8 +1,8 @@
 # Dual-platform packaging recipes
 
-Scope: **Windows x64 and Linux x64**. These tools produce auditable candidate
-artifacts; publication is a separate explicit step. For the current **0.1.13**
-release scope, evidence and manual testing gaps, see
+Scope: **Windows x64 and Linux x64**. These tools produce auditable artifacts;
+publication is a separate explicit step. For the current **0.1.23** release
+scope, evidence and manual testing gaps, see
 [the release checklist](../../docs/public-release-checklist.md). Historical
 candidate versions below remain recipe/evidence references, not the release's
 current asset identity. Plugin update checks are explicit; desktop upgrades are
@@ -10,17 +10,19 @@ manual. There is no automatic publisher in these packaging tools.
 
 | Target | Initial installer | Proposed supported baseline | Still needs proof |
 |---|---|---|---|
-| `windows-x64` | NSIS `.exe`, current user | Windows 10/11 x64 with Microsoft WebView2 | Real song installation with visible logs; interactive installer, upgrades and uninstall |
-| `linux-x64` | **AppImage primary**, optional `.deb` | Ubuntu 22.04+ / compatible Linux with GLIBC >=2.35 and normal graphics/font runtime | Broader clean-machine/FUSE/driver and upgrade validation |
+| `windows-x64` | NSIS `.exe`, current user | Windows 10/11 x64 with Microsoft WebView2 | Native interactive install, upgrade/uninstall, WebView2 first-run and GUI-close validation |
+| `linux-x64` | **AppImage primary**, optional `.deb` | Ubuntu 22.04+ / compatible Linux with GLIBC >=2.35 and normal graphics/font runtime | Broader clean-machine/distro/driver and upgrade validation |
 
-See [AppImage assembly and local evidence](APPIMAGE.md). A real development
-AppImage now passes local launch/close and offline conversion; it is not a public
-release.
+See [AppImage assembly and local evidence](APPIMAGE.md). The 0.1.23 AppImage
+passes isolated launch/close, offline conversion and default FUSE checks. It is
+published as a pre-release; legal/source closure and baseline approval remain
+explicitly incomplete.
 
-The current Linux0.1.10 image is built against Ubuntu22.04, with all467ELFs
-meeting GLIBC<=2.35 and separate minimal-userspace launch/close tests. Older
-Arch0.1.5 needed GLIBC2.44 and was superseded. An ABI audit and private-display
-test are not universal Linux compatibility or public-release approval. ARM and macOS are not claimed targets. AppImage portability must still be tested.
+The 0.1.23 Linux image is built against Ubuntu 22.04. Its 461 ELF files meet
+GLIBC <= 2.35, and the actual image passed isolated startup/close/backend-drain
+and default FUSE launch/cleanup checks. Older Arch 0.1.5 needed GLIBC 2.44 and
+was superseded. An ABI audit and private-display test are not universal Linux
+compatibility or baseline/legal approval. ARM and macOS are not claimed targets.
 
 Windows' embedded WebView2 **bootstrapper needs an internet connection** if the
 runtime is absent. It does not make the installer fully offline. Review Microsoft
@@ -32,8 +34,8 @@ Python installation; the target-native frozen helper/media must be bundled.
 `desktop/backend/media_profiles.py` enumerates exact base/full payloads for each
 OS. The public candidate stager requires the full codec profile. Linux recipes
 are available; private native Windows source/media/frozen/NSIS builds passed in
-Actions run40674610679. Actual Windows song installation still needs diagnosis;
-new0.1.10 output fixes are a candidate, not a claim that this symptom is resolved.
+[Actions run 49867011070](https://github.com/kneoghau/OrBeats/actions/runs/49867011070).
+The installer is unsigned; native interactive installation remains untested.
 
 - Linux tools: `media/bin/ffmpeg`, `ffprobe`; `media/lib/libogg.so.0`,
   `libvorbis.so.0`, `libvorbisenc.so.2`.
@@ -87,6 +89,6 @@ check. The base Tauri config deliberately keeps bundling disabled.
 7. Windows signing/SmartScreen policy and artifact checksums/provenance.
 8. **Separate user approval** before commit/push, CI mutation, tagging or publishing.
 
-Current validation includes local actual-AppImage launch/close and offline
-conversion, plus Windows profile/PE/config fixtures only.
-No Windows runtime or clean-baseline Linux installer is claimed to pass.
+Current validation includes the actual 0.1.23 AppImage launch/close, offline
+conversion and FUSE smoke, plus native Windows build/source checks. No native
+Windows interactive installation or broad clean-distro matrix is claimed.

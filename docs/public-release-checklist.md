@@ -1,91 +1,64 @@
-# OrBeats 0.1.13 — release scope and evidence
+# OrBeats 0.1.23 — release scope and evidence
 
-**Release targets:** Windows x64 NSIS installer (`.exe`, no installer ZIP), Linux
-x64 AppImage, `orbeats.prx` **0.8079**, and optional `orbeats_extras.prx`
-**0.0009**. Webapp **0.7.28**; pipeline **0.5393**. No macOS, ARM, other game
-region/patch, or arbitrary managed-mod support is claimed.
+**Release targets:** Windows x64 NSIS installer, Linux x64 AppImage, `orbeats.prx`
+**0.8079**, and optional `orbeats_extras.prx` **0.0015**. Web interface **0.7.42**;
+pipeline **0.5404**. No macOS, ARM, other game region/patch, or arbitrary managed
+mod support is claimed.
 
-This is an early unsigned desktop release. Build/test evidence below is not a
-claim of universal hardware support, independent security certification, or a
-legal opinion. Known manual test gaps remain explicit rather than being marked
-passed. Downloadable notices and source material accompany the binaries.
+This is a public **pre-release**. Build/test evidence is not a claim of universal
+hardware support, independent security certification, or legal approval. The
+Windows installer is unsigned, and remaining validation/source-closure gaps are
+listed explicitly.
 
 ## Included changes
 
-- Extras installation is a separate closed-title, full-readback, local-rollback
-  transaction. It preserves the main plugin, song library and health settings.
-- Official GitHub stable-release checks distinguish unavailable from up to date.
-  Explicit plugin installation verifies size, SHA-256 and embedded version before
-  entering the existing guarded installer. Desktop upgrades remain manual.
-  Bundled-version checks do not pretend to inspect an offline console.
-- Removed redundant sidebar text and theme button; theme remains in Settings.
-  Desktop content scrolls separately from the sidebar. Only the authenticated
-  main view is presented after startup; closing hides both webviews while the
-  backend drains active work. Windows child jobs use `CREATE_NO_WINDOW`.
-- Vendor source downloads retain pinned hashes and FFmpeg signature verification.
-  The exact public signing key/signature are preserved offline, avoiding a flaky
-  live metadata endpoint. No private key or unsigned fallback is used.
+- Map processing can sequentially run distinct mapped repairs, re-scan after
+  each verified change, and stop safely when an error is unchanged, has no
+  repair, or exceeds the retry bound. The original ZIP/download remains intact.
+- Discover search results are always visible; the known-incompatibility filter
+  and known-blocker result content are removed.
+- Existing additive import, validation, ownership, and recovery protections are
+  retained.
 
-## Validation completed
+## Build and validation evidence
 
-- Full host suite: **1,865 passed / 124 skipped**, one inherited Starlette warning.
-  Sanitized source checkout: **1,019 passed / 111 skipped** with the frozen-helper
-  integration enabled. Hosted source CI has no owned game inputs and therefore
-  has additional explicit skips. Seven native Rust release tests pass.
-- Offline browser fixtures cover Extras and release states, confirmation/cancel,
-  unavailable/offline honesty, wheel-scroll sidebar geometry and desktop/mobile
-  regressions. Fake-FTP tests cover scoped installation, rollback and preservation.
-- The final notice-bearing Linux AppImage is **179,968,504 bytes**, SHA-256
-  `04f90047595cde753db2a78b568ac0942196a033fadb0bdbcbf822196fd6f32c`.
-  Its 467 ELFs pass the GLIBC <= 2.35/no-private-GLIBC audit. Actual-image launch
-  and WM-close in an isolated Ubuntu 22.04 userspace show one visible app window,
-  no resurfaced closing window, graceful backend drain and a paused fresh queue.
-  Offline synthetic import in that runtime, with empty PATH and no host Python
-  or FFmpeg, verifies resource hashes, five difficulties and 529,200 samples.
-- Windows uses a target-native hosted build: pinned source-built FFmpeg/Ogg/Vorbis,
-  frozen-helper conversion/bootstrap/drain checks, MSVC tests, live-output tests,
-  and NSIS generation. The release provenance identifies the exact successful run
-  and asset hashes; an older run is never substituted as evidence for a new binary.
+- Runtime binary source commit: `2976b4b43d158f3a42d691ff3dcaab3c3daa2b91`.
+- Windows x64 NSIS build: [Actions run 49867011070](https://github.com/kneoghau/OrBeats/actions/runs/49867011070), successful on the exact runtime source commit. The workflow report does not approve the installer and does not claim native interactive installation, upgrade, uninstall, WebView2 first-run, or GUI-close testing. A local Wine installation attempt timed out.
+- Linux x64 AppImage: **177,633,784 bytes**, SHA-256 `e6e5218ed54710b69e69d906ba402dde72ad142f48b9bc5c1e8937d18c89ff16`. The 461-ELF payload passed the GLIBC <= 2.35 audit. The final image passed isolated Ubuntu 22.04 startup/close/backend-drain checks and default FUSE launch/cleanup.
+- Source-only CI: **1,319 passed, 119 skipped**. These checks do not substitute for the separately noted native Windows and console tests.
+- No PS4 writes, fresh-console extraction, real-profile upgrade, or new gameplay testing were performed for packaging.
 
-## Distribution material
+## Distribution material and limits
 
-The release includes `SHA256SUMS`, the app's `release-manifest.json`, and a
-`release-provenance.json` identifying the actual build/test scope. Source/notices
-archives are developer/compliance material, **not** ZIP wrappers around the
-Windows download:
+The release includes `SHA256SUMS`, `release-manifest.json`, and
+`release-provenance.json`. The source/notices archive contains the curated
+source-only application export, exact Rust registry crate archives, available
+exact-version Python source distributions, pinned FFmpeg/Ogg/Vorbis source
+archives, and bundled third-party notices. Build-environment inventories are
+supersets, not a fabricated complete SBOM.
 
-- Verbatim Python/wheel/native/Rust/SDK/runtime copyright and license notices;
-  build-environment inventories are explicitly supersets, not a fabricated SBOM.
-- Exact registry crate archives and available exact-version Python source
-  distributions; Ubuntu source descriptors, upstream archives and distro patches.
-- Source-built media locks/recipes, native Soundfile codec sources and Windows
-  vcpkg patches, and the AppImage runtime source with its pinned FUSE recipe.
-- A source-only OpenOrbis subset: no upstream sample Sony runtime modules,
-  installers, game files, songs, dumps, personal profiles or console backups.
+The Ubuntu 22.04 runtime-library sources are not mirrored as a complete source
+archive. The pinned baseline identity and available package/build inventories
+are included; distribution sources remain available from Ubuntu. The AppImage
+assembly report explicitly records legal/source closure and baseline approval
+as false. The archive is not an independent legal opinion.
 
-LGPL components retain their terms. Rebuild/relink and shared-library replacement
-instructions accompany the source material; resource-hash validation is not a
-prohibition on modifying/rebuilding a local distribution. The application's GPL
-source is available at the release tag. No whole working directory or private Git
-history is published.
+The source-only export excludes game inputs, source songs, personal profiles,
+console backups, private dumps, and local caches. It preserves GPL/upstream
+attribution and keeps the original Git history out of the archive.
 
 ## Known testing limits
 
-- Windows interactive install/upgrade/uninstall, WebView2-first-run and actual GUI
-  close behavior still require testing on a physical Windows machine. Native CI
-  and source regression checks do not establish those manual results. The Windows
-  installer is unsigned; no signing reputation or notarization is claimed.
-- Linux tests use extract-and-run, Xvfb and the host kernel. Default FUSE launch,
-  real Wayland/X11/graphics/audio, older kernels and a broader clean-distro matrix
-  remain manual checks. Normal OS graphics, font and driver dependencies apply;
-  "all Linux distributions" is not promised.
-- Main custom-song operation and the Animals Hard/lighting fix were confirmed on
-  the user's PS4. Extras health dismissal and anonymous read-only ScoreSaber
-  retrieval were confirmed. The later top-ten/unprefixed-name change still needs
-  a user check. No console was needed or modified during desktop release work.
-- See `map-hardware-test-matrix.md` for gameplay/colour/Practice limits. Unsupported
-  game variants or uncertain installations must fail closed, not be forced.
+- The Windows installer is unsigned. Native interactive install/upgrade/
+  uninstall, WebView2-first-run, and actual GUI close behavior still require a
+  physical Windows test. The Wine attempt timed out and is not a successful test.
+- Linux image launch/close and FUSE paths passed in an isolated Ubuntu 22.04
+  environment. Broader distro/driver/audio coverage, upgrades, and a clean
+  machine matrix remain untested.
+- No new PS4 playback, fresh-console extraction, real-profile upgrade, or
+  combined-feature gameplay parity is claimed. Preserve the supported hardware
+  limits in [the map hardware test matrix](map-hardware-test-matrix.md).
 
-Repository publication follows verification of the curated assets, source/history
-privacy review and release contents. Release preparation never requires making a
-private repository public just to bypass an API permission problem.
+Runtime assets were built from the source commit above; the release tag adds
+documentation-only updates. Verify downloads against `SHA256SUMS`; do not infer
+signing, legal closure, or manual platform approval from a successful build.

@@ -1,25 +1,25 @@
-# Linux AppImage — primary download, development prototype
+# Linux AppImage — 0.1.23 public pre-release
 
-The first Linux release will provide an **x86_64 AppImage** as its primary
-Linux artifact; `.deb` remains optional. Windows x64 NSIS is still in scope.
+The primary Linux artifact is an **x86_64 AppImage**; `.deb` remains optional.
+Windows x64 NSIS is also in scope.
 `linux-x64.json` lists `appimage` first and bundles the GTK/GStreamer media
 framework. Neither a container nor host Python/FFmpeg should be required by users.
 
-## Current baseline candidate
+## Current release image
 
-Desktop **0.1.13**, rebuilt inside Ubuntu 22.04 / GLIBC 2.35, includes the updated
-sealed helper, both plugins and the source-built media/codecs. It is
-179,902,968 bytes, SHA-256
-`52c60618f35d5746d67c6d4c7d8cf0f393f74fd98fcb7c76202bf90592c67cca`.
-All 467 ELF files pass the GLIBC <= 2.35/no-private-interface audit.
-The actual final image passes authenticated UI/WM-close/backend-drain in the
-separate runtime with no host `/usr`, WebKit, Python or development overlay.
-Only one window is visible after startup; no status window resurfaces on close.
+Desktop **0.1.23**, built inside Ubuntu 22.04 / GLIBC 2.35, includes the sealed
+helper, both plugins, and the source-built media/codecs. The image is
+177,633,784 bytes, SHA-256
+`e6e5218ed54710b69e69d906ba402dde72ad142f48b9bc5c1e8937d18c89ff16`.
+All 461 ELF files pass the GLIBC <= 2.35 audit. The actual final image passed
+isolated authenticated UI/WM-close/backend-drain testing, plus default FUSE
+launch and cleanup. No host `/usr`, WebKit overlay, or development runtime was
+used for the isolated image checks.
 
-The recovered fsb5 MIT notice is checked against exact installed sources. That
-specific check is **not** complete third-party notice/source/relink closure.
-Default FUSE, full distro/driver coverage and installer lifecycle remain unproven.
-Nothing is published yet; see the current [release checklist](../../docs/public-release-checklist.md).
+The assembly report still marks legal/source closure and baseline compatibility
+approval as false. This image is published as a pre-release, not a fully approved
+stable release. Broader distro/driver/audio coverage and upgrade testing remain
+open. See the [release checklist](../../docs/public-release-checklist.md).
 
 ## Earlier Arch prototype evidence
 
@@ -36,26 +36,26 @@ portability**. Those earlier Arch artifacts depend on GLIBC2.44. The baseline
 rebuild is now complete as described above; broader clean-distro X11/Wayland,
 license/source closure and first-install/upgrade tests remain required. The WebKit sandbox was not disabled.
 
-## Running an approved future AppImage
+## Running the 0.1.23 pre-release AppImage
 
 On a supported x64 Linux machine:
 
 ```sh
-chmod +x OrBeats_VERSION_amd64.AppImage
-./OrBeats_VERSION_amd64.AppImage
+chmod +x OrBeats_0.1.23_amd64.AppImage
+./OrBeats_0.1.23_amd64.AppImage
 ```
 
 The ordinary AppImage runtime usually uses FUSE. Where FUSE is unavailable,
 use the standard extraction-based launch without installing FUSE:
 
 ```sh
-./OrBeats_VERSION_amd64.AppImage --appimage-extract-and-run
+./OrBeats_0.1.23_amd64.AppImage --appimage-extract-and-run
 ```
 
-The latter path is the one actually tested here. It needs executable temporary
-storage and sufficient disk space for extraction. AppImage is not a guarantee
-for every distribution/CPU/graphics stack. The proposed GLIBC2.35 baseline is not
-yet achieved; do not advertise it as a tested minimum or distribute this prototype.
+Both default FUSE launch and extraction-based launch were tested for this image.
+The fallback needs executable temporary storage and sufficient disk space for
+extraction. AppImage is not a guarantee for every distribution/CPU/graphics
+stack; the broader compatibility matrix remains untested.
 
 ## Reproducible development assembly
 
